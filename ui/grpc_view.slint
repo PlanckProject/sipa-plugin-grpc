@@ -1,4 +1,4 @@
-import { ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
 
 export struct GrpcKvRow {
     key: string,
@@ -8,45 +8,70 @@ export struct GrpcKvRow {
 component GrpcActionButton inherits Rectangle {
     in property <string> label;
     in property <image> icon;
+    in property <bool> icon-only;
     in property <color> bg;
     in property <color> fg;
-    in property <color> border-col: transparent;
-    in property <bool> disabled: false;
-    callback clicked();
+    in property <color> outline;
+    in property <bool> disabled;
+    in property <int> count;
+    callback clicked <=> control.clicked;
+    forward-focus: control;
 
     height: 30px;
     border-radius: 6px;
-    border-width: root.border-col == transparent ? 0px : 1px;
-    border-color: root.border-col;
-    background: hit.pressed ? root.bg.darker(12%) : (hit.has-hover ? root.bg.transparentize(12%) : root.bg);
+    border-width: 1px;
+    border-color: control.has-focus ? root.fg : root.outline;
+    background: root.bg;
     opacity: root.disabled ? 0.5 : 1;
-
-    hit := TouchArea {
-        mouse-cursor: pointer;
-        enabled: !root.disabled;
-        clicked => { root.clicked(); }
+    Rectangle {
+        border-radius: parent.border-radius;
+        background: root.fg;
+        opacity: hit.pressed ? 0.15 : hit.has-hover ? 0.08 : 0;
+        animate opacity { duration: 100ms; }
     }
-
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: root.icon-only ? 0px : 11px;
+        padding-right: root.icon-only ? 0px : 11px;
         spacing: 6px;
         alignment: center;
         cross-axis-alignment: center;
         if root.icon.width > 0: Image {
-            width: 16px;
-            height: 16px;
+            width: 15px;
+            height: 15px;
             source: root.icon;
             colorize: root.fg;
         }
-        Text {
+        if !root.icon-only: Text {
             text: root.label;
-            color: root.fg;
-            font-size: 12px;
+            font-size: 13px;
             font-weight: 600;
+            color: root.fg;
             vertical-alignment: center;
-            horizontal-alignment: center;
         }
+        if root.count > 0: Rectangle {
+            height: 18px;
+            min-width: 18px;
+            border-radius: 9px;
+            background: root.fg.transparentize(90%);
+            HorizontalLayout {
+                padding-left: 5px;
+                padding-right: 5px;
+                Text { text: root.count; color: root.fg; font-size: 11px; vertical-alignment: center; horizontal-alignment: center; }
+            }
+        }
+    }
+    control := Button {
+        x: 0px;
+        width: parent.width;
+        height: parent.height;
+        opacity: 0;
+        text: root.label;
+        enabled: !root.disabled;
+    }
+    hit := TouchArea {
+        enabled: !root.disabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
     }
 }
 
@@ -61,6 +86,7 @@ export component GrpcPluginView inherits Rectangle {
     in property <color> theme-accent-bg;
     in property <color> plugin-accent;
     private property <color> on-accent: root.theme-accent.to-oklch().lightness > 0.74 ? #051209 : #ffffff;
+    private property <length> gutter: root.width < 600px ? 10px : 16px;
 
     in-out property <string> request-name;
     in-out property <int> operation-index: 0;
@@ -99,109 +125,124 @@ export component GrpcPluginView inherits Rectangle {
     callback timeout-ms-changed(string);
 
     background: root.theme-surface;
-
     VerticalLayout {
-        padding: 16px;
-        spacing: 8px;
+        x: 0px;
+        width: root.width;
+        height: root.height;
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        padding-top: root.height < 290px ? 8px : 12px;
+        padding-bottom: root.height < 290px ? 8px : 12px;
+        spacing: root.height < 290px ? 6px : 10px;
 
         // Top Request Name + Save Row
         HorizontalLayout {
             spacing: 8px;
             cross-axis-alignment: center;
-            HorizontalLayout {
-                horizontal-stretch: 1;
-                spacing: 8px;
-                cross-axis-alignment: center;
-                Rectangle {
-                    height: 32px;
-                    border-radius: 5px;
-                    background: root.plugin-accent.transparentize(85%);
-                    border-width: 1px;
-                    border-color: root.plugin-accent.transparentize(45%);
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-                        alignment: center;
-                        cross-axis-alignment: center;
-                        Text {
-                            text: "RPC";
-                            color: root.theme-text;
-                            font-size: 11px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-                LineEdit {
-                    horizontal-stretch: 1;
-                    height: 32px;
-                    text: root.request-name;
-                    placeholder-text: "Untitled gRPC Request";
-                    edited(val) => { root.request-name-changed(val); }
+            Rectangle {
+                horizontal-stretch: 0;
+                height: 24px;
+                border-radius: 5px;
+                background: root.plugin-accent.transparentize(87%);
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 6px;
+                    alignment: center;
+                    cross-axis-alignment: center;
+                    Rectangle { width: 6px; height: 6px; border-radius: 3px; background: root.plugin-accent; }
+                    Text { text: "gRPC"; color: root.theme-text; font-size: 12px; font-weight: 600; }
                 }
             }
-            GrpcActionButton {
-                icon: @image-url("icons/save.svg");
-                label: "Save";
-                height: 32px;
-                bg: root.theme-card;
-                fg: root.theme-text;
-                clicked => { root.save-clicked(); }
-            }
-        }
-
-        // Operation + Endpoint + Send/Connect Bar
-        HorizontalLayout {
-            spacing: 8px;
-            cross-axis-alignment: center;
             Rectangle {
                 horizontal-stretch: 1;
-                height: 40px;
-                border-radius: 6px;
-                border-width: 1px;
-                border-color: root.theme-border;
-                background: root.theme-surface-alt;
-                HorizontalLayout {
-                    padding: 2px;
-                    spacing: 4px;
-                    cross-axis-alignment: center;
-                    ComboBox {
-                        width: 170px;
-                        height: 36px;
-                        model: ["Unary Call", "Bidirectional Stream"];
-                        current-index: root.operation-index;
-                        selected(_) => {
-                            if !root.suppress-events {
-                                root.operation-index = self.current-index;
-                                root.operation-changed(self.current-index);
-                            }
-                        }
+                min-width: 0px;
+                height: 30px;
+                border-radius: 5px;
+                clip: true;
+                background: title-hit.has-hover ? root.theme-card : transparent;
+                title-hit := TouchArea {
+                    mouse-cursor: text;
+                    clicked => { title.focus(); }
+                    if !title.has-focus: Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text: root.request-name == "" ? "Untitled gRPC request" : root.request-name;
+                        color: root.request-name == "" ? root.theme-text-muted : root.theme-text;
+                        font-size: 14px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
-                    LineEdit {
-                        horizontal-stretch: 1;
-                        height: 36px;
-                        text <=> root.endpoint;
-                        placeholder-text: "http://127.0.0.1:50051";
-                        edited(val) => { root.endpoint-changed(val); }
-                        accepted(_) => { root.send-clicked(); }
+                    title := LineEdit {
+                        width: parent.width;
+                        height: parent.height;
+                        opacity: self.has-focus ? 1 : 0;
+                        accessible-label: "Request name";
+                        font-size: 14px;
+                        text <=> root.request-name;
+                        edited(val) => { root.request-name-changed(val); }
                     }
                 }
             }
             if root.is-connected: GrpcActionButton {
                 label: "Disconnect";
-                height: 40px;
-                bg: #ef4444;
-                fg: #ffffff;
+                fg: root.theme-surface.to-oklch().lightness > 0.6 ? #b4232e : #ff908b;
                 clicked => { root.disconnect-clicked(); }
             }
             GrpcActionButton {
+                icon: @image-url("icons/save.svg");
+                label: "Save";
+                outline: root.theme-border;
+                fg: root.theme-text;
+                clicked => { root.save-clicked(); }
+            }
+        }
+
+        // Operation + Endpoint + Method + Send/Connect Bar
+        HorizontalLayout {
+            spacing: 8px;
+            ComboBox {
+                width: root.width < 680px ? 104px : 174px;
+                height: 36px;
+                accessible-label: "RPC type";
+                model: root.width < 680px ? ["Unary", "Stream"] : ["Unary call", "Bidirectional stream"];
+                current-index: root.operation-index;
+                selected(_) => {
+                    if !root.suppress-events {
+                        root.operation-index = self.current-index;
+                        root.operation-changed(self.current-index);
+                    }
+                }
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                height: 36px;
+                accessible-label: "gRPC endpoint";
+                text <=> root.endpoint;
+                placeholder-text: "http://127.0.0.1:50051";
+                edited(val) => { root.endpoint-changed(val); }
+                accepted(_) => { if !root.is-loading { root.send-clicked(); } }
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                preferred-width: 0px;
+                height: 36px;
+                accessible-label: "Method path";
+                text: root.method-path;
+                placeholder-text: "/package.Service/Method";
+                edited(val) => { root.method-path-changed(val); }
+                accepted(_) => { if !root.is-loading { root.send-clicked(); } }
+            }
+            GrpcActionButton {
                 icon: @image-url("icons/send.svg");
-                label: root.is-loading
-                    ? "Running..."
-                    : (root.operation-index == 1
-                        ? (root.is-connected ? "Reconnect" : "Connect")
-                        : "Send");
-                height: 40px;
+                label: root.is-loading ? "Running..." : root.operation-index == 1
+                    ? (root.is-connected ? "Reconnect" : "Connect") : "Send";
+                height: 36px;
+                min-width: 108px;
                 bg: root.theme-accent;
                 fg: root.on-accent;
                 disabled: root.is-loading;
@@ -209,43 +250,26 @@ export component GrpcPluginView inherits Rectangle {
             }
         }
 
-        // Sub-Tabs: Headers | Body | Auth | Settings
         Rectangle {
             height: 34px;
-            background: root.theme-surface;
             Rectangle {
+                x: -root.gutter;
                 y: parent.height - 1px;
-                width: 100%;
+                width: root.width;
                 height: 1px;
                 background: root.theme-border;
             }
             HorizontalLayout {
-                spacing: root.width < 640px ? 4px : 10px;
                 alignment: start;
-                for label[index] in ["Headers", "Body", "Auth", "Settings"]: Rectangle {
+                spacing: 2px;
+                for tab[index] in ["Metadata", "Payload", "Auth", "Settings"]: GrpcActionButton {
+                    label: tab;
                     height: 34px;
-                    background: tab-hit.has-hover ? root.theme-card : transparent;
-                    tab-hit := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.active-subtab = index; }
-                    }
-                    HorizontalLayout {
-                        padding-left: root.width < 640px ? 3px : 8px;
-                        padding-right: root.width < 640px ? 3px : 8px;
-                        cross-axis-alignment: center;
-                        Text {
-                            text: label;
-                            font-size: 13px;
-                            font-weight: index == root.active-subtab ? 600 : 500;
-                            color: index == root.active-subtab || tab-hit.has-hover
-                                ? root.theme-text
-                                : root.theme-text-muted;
-                            vertical-alignment: center;
-                        }
-                    }
-                    if index == root.active-subtab: Rectangle {
+                    count: index == 0 ? root.metadata.length : 0;
+                    fg: root.active-subtab == index ? root.theme-text : root.theme-text-muted;
+                    clicked => { root.active-subtab = index; }
+                    if root.active-subtab == index: Rectangle {
                         y: parent.height - 2px;
-                        width: parent.width;
                         height: 2px;
                         background: root.plugin-accent;
                     }
@@ -256,90 +280,92 @@ export component GrpcPluginView inherits Rectangle {
         // Sub-Tab Content
         Rectangle {
             vertical-stretch: 1;
-            background: root.theme-surface;
+            min-height: 0px;
+            clip: true;
 
             // 0: Metadata Headers
             if root.active-subtab == 0: VerticalLayout {
-                spacing: 8px;
+                spacing: 10px;
                 HorizontalLayout {
                     spacing: 6px;
                     alignment: start;
                     cross-axis-alignment: center;
                     GrpcActionButton {
                         icon: @image-url("icons/plus.svg");
-                        label: "Add Header";
-                        height: 28px;
-                        bg: root.theme-accent;
-                        fg: root.on-accent;
+                        label: "Add metadata";
+                        bg: root.theme-accent-bg;
+                        fg: root.theme-text;
                         clicked => { root.add-metadata(""); }
                     }
+                    if root.width >= 620px: Text {
+                        width: 72px;
+                        text: "Quick add";
+                        horizontal-alignment: center;
+                        font-size: 12px;
+                        color: root.theme-text-muted;
+                    }
                     for preset in ["authorization", "user-agent", "cache-control"]: GrpcActionButton {
-                        icon: @image-url("icons/plus.svg");
                         label: preset;
-                        height: 28px;
-                        bg: root.theme-surface-alt;
+                        outline: root.theme-border;
                         fg: root.theme-text;
-                        border-col: root.theme-border;
                         disabled: (preset == "authorization" && root.has-authorization-metadata)
                             || (preset == "user-agent" && root.has-user-agent-metadata);
                         clicked => { root.add-metadata(preset); }
                     }
                 }
-                HorizontalLayout {
-                    spacing: 8px;
-                    cross-axis-alignment: center;
-                    Text { horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; text: "KEY"; color: root.theme-text-muted; font-size: 11px; font-weight: 600; vertical-alignment: center; }
-                    Text { horizontal-stretch: 2; min-width: 0px; preferred-width: 0px; text: "VALUE"; color: root.theme-text-muted; font-size: 11px; font-weight: 600; vertical-alignment: center; }
-                    Rectangle { width: 32px; }
-                }
-                ScrollView {
+                Rectangle {
                     vertical-stretch: 1;
-                    VerticalLayout {
-                        spacing: 6px;
-                        alignment: start;
-                        if root.metadata.length == 0: Text {
-                            text: "Add gRPC request metadata headers.";
-                            color: root.theme-text-muted;
-                            font-size: 12px;
-                        }
-                        for row[idx] in root.metadata: HorizontalLayout {
-                            spacing: 8px;
-                            cross-axis-alignment: center;
-                            LineEdit {
-                                horizontal-stretch: 1;
-                                min-width: 0px;
-                                preferred-width: 0px;
-                                height: 32px;
-                                text: row.key;
-                                placeholder-text: "Metadata key";
-                                edited(val) => { root.update-metadata-key(idx, val); }
+                    min-height: 0px;
+                    background: root.theme-surface-alt;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: root.theme-border;
+                    if root.metadata.length == 0: VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        Text { text: "No request metadata"; font-size: 13px; font-weight: 600; color: root.theme-text; horizontal-alignment: center; }
+                        Text { text: "Choose a preset or add a custom key and value."; font-size: 12px; color: root.theme-text-muted; horizontal-alignment: center; }
+                    }
+                    if root.metadata.length > 0: ScrollView {
+                        content-width: self.visible-width;
+                        VerticalLayout {
+                            padding: 10px;
+                            spacing: 6px;
+                            alignment: start;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { horizontal-stretch: 1; preferred-width: 0px; min-width: 0px; text: "Name"; color: root.theme-text-muted; font-size: 12px; font-weight: 600; }
+                                Text { horizontal-stretch: 2; preferred-width: 0px; min-width: 0px; text: "Value"; color: root.theme-text-muted; font-size: 12px; font-weight: 600; }
+                                Rectangle { width: 32px; }
                             }
-                            LineEdit {
-                                horizontal-stretch: 2;
-                                min-width: 0px;
-                                preferred-width: 0px;
-                                height: 32px;
-                                text: row.value;
-                                placeholder-text: "Metadata value";
-                                edited(val) => { root.update-metadata-value(idx, val); }
-                            }
-                            Rectangle {
-                                width: 32px;
-                                height: 32px;
-                                cross-axis-self-alignment: center;
-                                border-radius: 5px;
-                                background: del-m.has-hover ? #ef4444 : root.theme-card;
-                                del-m := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => { root.remove-metadata(idx); }
+                            for row[idx] in root.metadata: HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    height: 32px;
+                                    text: row.key;
+                                    placeholder-text: "Metadata key";
+                                    edited(val) => { root.update-metadata-key(idx, val); }
                                 }
-                                Image {
-                                    width: 16px;
-                                    height: 16px;
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
-                                    source: @image-url("icons/trash.svg");
-                                    colorize: del-m.has-hover ? #ffffff : root.theme-text-muted;
+                                LineEdit {
+                                    horizontal-stretch: 2;
+                                    min-width: 0px;
+                                    preferred-width: 0px;
+                                    height: 32px;
+                                    text: row.value;
+                                    placeholder-text: "Metadata value";
+                                    edited(val) => { root.update-metadata-value(idx, val); }
+                                }
+                                GrpcActionButton {
+                                    width: 32px;
+                                    height: 32px;
+                                    icon-only: true;
+                                    label: "Remove metadata";
+                                    icon: @image-url("icons/trash.svg");
+                                    fg: root.theme-text-muted;
+                                    clicked => { root.remove-metadata(idx); }
                                 }
                             }
                         }
@@ -347,65 +373,38 @@ export component GrpcPluginView inherits Rectangle {
                 }
             }
 
-            // 1: Body (Method Path, Payload Encoding, Payload)
-            if root.active-subtab == 1: ScrollView {
-                width: 100%;
-                height: 100%;
-                VerticalLayout {
-                    padding-top: 6px;
-                    spacing: 10px;
+            // 1: Payload
+            if root.active-subtab == 1: VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 12px;
                     alignment: start;
-                    VerticalLayout {
-                        spacing: 4px;
-                        Text {
-                            text: "Method Path";
-                            font-size: 12px;
-                            font-weight: 600;
-                            color: root.theme-text;
-                        }
-                        LineEdit {
-                            text: root.method-path;
-                            placeholder-text: "/package.Service/Method";
-                            edited(val) => { root.method-path-changed(val); }
-                        }
-                    }
-                    VerticalLayout {
-                        spacing: 4px;
-                        Text {
-                            text: "Payload Encoding";
-                            font-size: 12px;
-                            font-weight: 600;
-                            color: root.theme-text;
-                        }
-                        ComboBox {
-                            width: 240px;
-                            model: ["Base64 Protobuf Bytes", "UTF-8"];
-                            current-value: root.payload-encoding;
-                            selected(val) => {
-                                if !root.suppress-events {
-                                    root.payload-encoding = val;
-                                    root.payload-encoding-changed(val);
-                                }
+                    cross-axis-alignment: center;
+                    Text { text: "Encoding"; font-size: 13px; color: root.theme-text; }
+                    ComboBox {
+                        width: 210px;
+                        accessible-label: "Payload encoding";
+                        model: ["Base64 Protobuf Bytes", "UTF-8"];
+                        current-value: root.payload-encoding;
+                        selected(val) => {
+                            if !root.suppress-events {
+                                root.payload-encoding = val;
+                                root.payload-encoding-changed(val);
                             }
                         }
                     }
-                    VerticalLayout {
-                        spacing: 4px;
-                        Text {
-                            text: "Payload";
-                            font-size: 12px;
-                            font-weight: 600;
-                            color: root.theme-text;
-                        }
-                        TextEdit {
-                            height: 110px;
-                            text: root.payload;
-                            font-size: 12px;
-                            edited(val) => {
-                                if !root.suppress-events {
-                                    root.payload-changed(val);
-                                }
-                            }
+                }
+                TextEdit {
+                    vertical-stretch: 1;
+                    min-height: 0px;
+                    accessible-label: "Payload";
+                    placeholder-text: root.payload-encoding == "UTF-8" ? "UTF-8 text" : "Base64-encoded Protobuf message";
+                    text: root.payload;
+                    font-family: "Consolas";
+                    font-size: 13px;
+                    edited(val) => {
+                        if !root.suppress-events {
+                            root.payload-changed(val);
                         }
                     }
                 }
@@ -413,19 +412,18 @@ export component GrpcPluginView inherits Rectangle {
 
             // 2: Auth
             if root.active-subtab == 2: ScrollView {
-                width: 100%;
-                height: 100%;
+                content-width: self.visible-width;
                 VerticalLayout {
-                    padding-top: 6px;
-                    spacing: 12px;
+                    spacing: 10px;
                     alignment: start;
                     HorizontalLayout {
                         spacing: 12px;
                         alignment: start;
                         cross-axis-alignment: center;
-                        Text { width: 130px; text: "Auth Type"; color: root.theme-text; vertical-alignment: center; }
+                        Text { width: 132px; text: "Authentication"; color: root.theme-text; font-size: 13px; }
                         ComboBox {
                             width: 220px;
+                            accessible-label: "Authentication";
                             model: ["None", "Basic", "Bearer", "API Key"];
                             current-value: root.auth-type;
                             selected(val) => {
@@ -437,7 +435,7 @@ export component GrpcPluginView inherits Rectangle {
                         }
                     }
                     if root.auth-type == "None": Text {
-                        text: "This request does not use authentication. Choose an Auth Type above to configure credentials.";
+                        text: "No authentication is configured for this request.";
                         color: root.theme-text-muted;
                         font-size: 12px;
                         wrap: word-wrap;
@@ -445,14 +443,15 @@ export component GrpcPluginView inherits Rectangle {
                     if root.auth-type == "Basic" || root.auth-type == "API Key": HorizontalLayout {
                         spacing: 12px;
                         cross-axis-alignment: center;
-                        Text {
-                            width: 130px;
-                            text: root.auth-type == "Basic" ? "Username" : "Key Name";
+                        auth-name := Text {
+                            width: 132px;
+                            text: root.auth-type == "Basic" ? "Username" : "Key name";
                             color: root.theme-text;
-                            vertical-alignment: center;
+                            font-size: 13px;
                         }
                         LineEdit {
                             horizontal-stretch: 1;
+                            accessible-label: auth-name.text;
                             text: root.auth-username;
                             edited(val) => { root.auth-username-changed(val); }
                         }
@@ -460,14 +459,15 @@ export component GrpcPluginView inherits Rectangle {
                     if root.auth-type != "None": HorizontalLayout {
                         spacing: 12px;
                         cross-axis-alignment: center;
-                        Text {
-                            width: 130px;
+                        secret-label := Text {
+                            width: 132px;
                             text: root.auth-type == "Basic" ? "Password" : (root.auth-type == "Bearer" ? "Token" : "Value");
                             color: root.theme-text;
-                            vertical-alignment: center;
+                            font-size: 13px;
                         }
                         LineEdit {
                             horizontal-stretch: 1;
+                            accessible-label: secret-label.text;
                             text: root.auth-secret;
                             input-type: InputType.password;
                             edited(val) => { root.auth-secret-changed(val); }
@@ -478,27 +478,22 @@ export component GrpcPluginView inherits Rectangle {
 
             // 3: Settings
             if root.active-subtab == 3: ScrollView {
-                width: 100%;
-                height: 100%;
+                content-width: self.visible-width;
                 VerticalLayout {
-                    padding-top: 6px;
-                    spacing: 12px;
+                    spacing: 10px;
                     alignment: start;
-                    Text {
-                        text: "gRPC connection settings";
-                        color: root.theme-text;
-                        font-size: 13px;
-                        font-weight: 600;
-                    }
                     HorizontalLayout {
                         spacing: 12px;
+                        alignment: start;
                         cross-axis-alignment: center;
-                        Text { width: 160px; text: "Timeout (ms)"; color: root.theme-text; vertical-alignment: center; }
+                        Text { width: 132px; text: "Request timeout"; color: root.theme-text; font-size: 13px; }
                         LineEdit {
-                            horizontal-stretch: 1;
+                            width: 120px;
+                            accessible-label: "Request timeout in milliseconds";
                             text: root.timeout-ms;
                             edited(val) => { root.timeout-ms-changed(val); }
                         }
+                        Text { text: "ms"; color: root.theme-text-muted; font-size: 12px; }
                     }
                 }
             }
