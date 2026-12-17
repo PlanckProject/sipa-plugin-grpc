@@ -14,4 +14,4 @@ serde_json = "1.0.157"
 sipa-plugin-sdk = { path = "../../core/crates/sipa-plugin-sdk" }
 tokio = { version = "1.54.2", features = ["full"] }
 tokio-util = { version = "0.7.20", features = ["codec"] }
-tonic = "0.14.10"
+tonic = { version = "0.14.10", features = ["tls-aws-lc", "tls-native-roots"] }

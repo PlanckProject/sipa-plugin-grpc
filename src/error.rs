@@ -24,7 +24,15 @@ impl fmt::Display for GrpcClientError {
                 write!(f, "invalid gRPC metadata value for '{key}': {source}")
             }
             Self::InvalidPayload(msg) => write!(f, "invalid gRPC payload: {msg}"),
-            Self::Transport(err) => write!(f, "gRPC transport error: {err}"),
+            Self::Transport(err) => {
+                write!(f, "gRPC transport error: {err}")?;
+                let mut source = std::error::Error::source(err);
+                while let Some(cause) = source {
+                    write!(f, ": {cause}")?;
+                    source = cause.source();
+                }
+                Ok(())
+            }
             Self::Status(status) => write!(f, "gRPC status {:?}: {}", status.code(), status.message()),
         }
     }

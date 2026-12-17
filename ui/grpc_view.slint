@@ -100,6 +100,7 @@ export component GrpcPluginView inherits Rectangle {
     in-out property <string> auth-type: "None";
     in-out property <string> auth-username;
     in-out property <string> auth-secret;
+    in-out property <string> tls-mode: "Disabled";
     in-out property <string> timeout-ms: "30000";
     in-out property <bool> is-loading;
     in property <bool> is-connected;
@@ -122,6 +123,7 @@ export component GrpcPluginView inherits Rectangle {
     callback auth-type-changed(string);
     callback auth-username-changed(string);
     callback auth-secret-changed(string);
+    callback tls-mode-changed(string);
     callback timeout-ms-changed(string);
 
     background: root.theme-surface;
@@ -222,7 +224,7 @@ export component GrpcPluginView inherits Rectangle {
                 height: 36px;
                 accessible-label: "gRPC endpoint";
                 text <=> root.endpoint;
-                placeholder-text: "http://127.0.0.1:50051";
+                placeholder-text: root.tls-mode == "Enabled" ? "grpc.postman-echo.com:443" : "127.0.0.1:50051";
                 edited(val) => { root.endpoint-changed(val); }
                 accepted(_) => { if !root.is-loading { root.send-clicked(); } }
             }
@@ -482,6 +484,24 @@ export component GrpcPluginView inherits Rectangle {
                 VerticalLayout {
                     spacing: 10px;
                     alignment: start;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        cross-axis-alignment: center;
+                        Text { width: 132px; text: "TLS"; color: root.theme-text; font-size: 13px; }
+                        ComboBox {
+                            width: 160px;
+                            accessible-label: "TLS";
+                            model: ["Disabled", "Enabled"];
+                            current-value: root.tls-mode;
+                            selected(val) => {
+                                if !root.suppress-events {
+                                    root.tls-mode = val;
+                                    root.tls-mode-changed(val);
+                                }
+                            }
+                        }
+                    }
                     HorizontalLayout {
                         spacing: 12px;
                         alignment: start;

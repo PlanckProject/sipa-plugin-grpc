@@ -25,13 +25,14 @@ pub(crate) fn update_editor(update: EditorUpdate) -> Result<EditorState, sipa_pl
     let mut state = update.resolve(GrpcTabState::from_plugin_request)?;
     if let Some(event) = update.event {
         match event.name.as_str() {
-            "endpoint-changed" => state.endpoint = event.text(0),
+            "endpoint-changed" => state.set_endpoint(event.text(0)),
             "method-path-changed" => state.method_path = event.text(0),
             "payload-encoding-changed" => state.payload_encoding = event.text(0),
             "payload-changed" => state.payload = event.text(0),
             "auth-type-changed" => state.auth_type = event.text(0),
             "auth-username-changed" => state.auth_username = event.text(0),
             "auth-secret-changed" => state.auth_secret = event.text(0),
+            "tls-mode-changed" => state.set_tls_enabled(event.text(0).eq_ignore_ascii_case("enabled")),
             "timeout-ms-changed" => state.timeout_ms = event.text(0),
             "operation-changed" => state.set_operation_index(event.index()),
             "add-metadata" => { state.add_metadata(&event.text(0)); }
@@ -47,6 +48,7 @@ pub(crate) fn update_editor(update: EditorUpdate) -> Result<EditorState, sipa_pl
         "auth-type": state.auth_type,
         "auth-username": state.auth_username,
         "auth-secret": state.auth_secret,
+        "tls-mode": if state.tls_enabled { "Enabled" } else { "Disabled" },
         "timeout-ms": state.timeout_ms,
         "operation-index": state.operation_index(),
         "metadata": editor_rows(&state.metadata),
@@ -60,6 +62,8 @@ pub(crate) fn update_editor(update: EditorUpdate) -> Result<EditorState, sipa_pl
 pub struct GrpcTabState {
     pub operation_id: String,
     pub endpoint: String,
+    #[serde(default)]
+    pub tls_enabled: bool,
     pub method_path: String,
     pub metadata: Vec<(String, String)>,
     pub payload_encoding: String,
@@ -75,6 +79,7 @@ impl Default for GrpcTabState {
         Self {
             operation_id: "unary".into(),
             endpoint: String::new(),
+            tls_enabled: false,
             method_path: String::new(),
             metadata: Vec::new(),
             payload_encoding: "Base64 Protobuf Bytes".into(),
@@ -134,9 +139,16 @@ impl GrpcTabState {
         }
         .into();
 
+        let tls_enabled = request
+            .connection
+            .get("tls_enabled")
+            .and_then(FieldValue::as_bool)
+            .unwrap_or_else(|| crate::request::infer_tls_from_endpoint(&endpoint));
+
         Self {
             operation_id,
             endpoint,
+            tls_enabled,
             method_path: text(&request.params, "path"),
             metadata: pairs(&request.params, "metadata"),
             payload_encoding: payload_encoding.into(),
@@ -158,6 +170,9 @@ impl GrpcTabState {
         request
             .connection
             .insert("endpoint".into(), FieldValue::Text(self.endpoint.clone()));
+        request
+            .connection
+            .insert("tls_enabled".into(), FieldValue::Boolean(self.tls_enabled));
         request.connection.insert(
             "auth_type".into(),
             FieldValue::Text(
@@ -209,6 +224,33 @@ impl GrpcTabState {
 
     pub fn operation_index(&self) -> usize {
         if self.operation_id == "stream" { 1 } else { 0 }
+    }
+
+    pub fn set_endpoint(&mut self, endpoint: String) {
+        let trimmed = endpoint.trim();
+        if let Some((scheme, _)) = trimmed.split_once("://") {
+            if scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("grpcs") {
+                self.tls_enabled = true;
+            } else if scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("grpc") {
+                self.tls_enabled = false;
+            }
+        }
+        self.endpoint = endpoint;
+    }
+
+    pub fn set_tls_enabled(&mut self, enabled: bool) {
+        self.tls_enabled = enabled;
+        let trimmed = self.endpoint.trim();
+        if let Some((scheme, rest)) = trimmed.split_once("://") {
+            if scheme.eq_ignore_ascii_case("http")
+                || scheme.eq_ignore_ascii_case("https")
+                || scheme.eq_ignore_ascii_case("grpc")
+                || scheme.eq_ignore_ascii_case("grpcs")
+            {
+                let next_scheme = if enabled { "https" } else { "http" };
+                self.endpoint = format!("{next_scheme}://{rest}");
+            }
+        }
     }
 
     pub fn set_operation_index(&mut self, index: usize) {
@@ -288,6 +330,7 @@ mod tests {
         let mut state = GrpcTabState {
             operation_id: "unary".into(),
             endpoint: "http://127.0.0.1:50051".into(),
+            tls_enabled: false,
             method_path: "/helloworld.Greeter/SayHello".into(),
             metadata: vec![("x-trace".into(), "abc".into())],
             payload_encoding: "UTF-8".into(),
@@ -302,6 +345,20 @@ mod tests {
         let req = state.to_plugin_request();
         let restored = GrpcTabState::from_plugin_request(&req);
         assert_eq!(restored.endpoint, "http://127.0.0.1:50051");
+        assert!(!restored.tls_enabled);
+
+        state.set_endpoint("grpc.postman-echo.com:443".into());
+        assert!(!state.tls_enabled);
+        state.set_tls_enabled(true);
+        assert!(state.tls_enabled);
+        let tls_req = state.to_plugin_request();
+        let tls_restored = GrpcTabState::from_plugin_request(&tls_req);
+        assert!(tls_restored.tls_enabled);
+        state.set_endpoint("https://grpc.example.com:443".into());
+        assert!(state.tls_enabled);
+        state.set_tls_enabled(false);
+        assert!(!state.tls_enabled);
+        assert_eq!(state.endpoint, "http://grpc.example.com:443");
         assert_eq!(restored.method_path, "/helloworld.Greeter/SayHello");
         assert_eq!(restored.metadata, vec![("x-trace".into(), "abc".into())]);
         assert_eq!(restored.payload_encoding, "UTF-8");

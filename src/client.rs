@@ -6,7 +6,7 @@ use futures_util::Stream;
 use http::uri::PathAndQuery;
 use tonic::Code;
 use tonic::metadata::{Ascii, MetadataKey, MetadataMap, MetadataValue};
-use tonic::transport::{Channel, Endpoint};
+use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
 use crate::codec::RawBytesCodec;
 use crate::error::GrpcClientError;
@@ -107,8 +107,11 @@ impl GrpcClient {
     }
 
     async fn connect_channel(&self, request: &GrpcRequest) -> Result<Channel, GrpcClientError> {
-        let endpoint = Endpoint::from_shared(request.endpoint.clone())
-            .map_err(|err| GrpcClientError::InvalidEndpoint(format!("{}: {err}", request.endpoint)))?
+        let normalized_endpoint = normalize_endpoint(&request.endpoint, request.tls_enabled)?;
+        let mut endpoint = Endpoint::from_shared(normalized_endpoint.clone())
+            .map_err(|err| {
+                GrpcClientError::InvalidEndpoint(format!("{normalized_endpoint}: {err}"))
+            })?
             .timeout(request.timeout.unwrap_or(self.config.default_timeout))
             .connect_timeout(
                 request
@@ -116,9 +119,45 @@ impl GrpcClient {
                     .unwrap_or(self.config.default_connect_timeout),
             );
 
+        if request.tls_enabled {
+            let mut tls = ClientTlsConfig::new().with_native_roots();
+            if let Some(host) = endpoint.uri().host() {
+                tls = tls.domain_name(host.to_string());
+            }
+            endpoint = endpoint.tls_config(tls)?;
+        }
+
         let channel = endpoint.connect().await?;
         Ok(channel)
     }
+}
+
+pub(crate) fn normalize_endpoint(
+    raw: &str,
+    tls_enabled: bool,
+) -> Result<String, GrpcClientError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(GrpcClientError::InvalidEndpoint(
+            "endpoint cannot be empty".into(),
+        ));
+    }
+
+    let scheme = if tls_enabled { "https" } else { "http" };
+    if let Some((existing_scheme, rest)) = trimmed.split_once("://") {
+        if existing_scheme.eq_ignore_ascii_case("http")
+            || existing_scheme.eq_ignore_ascii_case("https")
+            || existing_scheme.eq_ignore_ascii_case("grpc")
+            || existing_scheme.eq_ignore_ascii_case("grpcs")
+        {
+            return Ok(format!("{scheme}://{rest}"));
+        }
+        return Err(GrpcClientError::InvalidEndpoint(format!(
+            "unsupported scheme '{existing_scheme}' in endpoint '{trimmed}'"
+        )));
+    }
+
+    Ok(format!("{scheme}://{trimmed}"))
 }
 
 fn parse_path(path: &str) -> Result<PathAndQuery, GrpcClientError> {
@@ -207,6 +246,26 @@ mod tests {
         let mut map = MetadataMap::new();
         map.insert_bin("token-bin", MetadataValue::from_bytes(b"abc"));
         assert_eq!(extract_metadata(&map), vec![("token-bin".into(), "YWJj".into())]);
+    }
+
+    #[test]
+    fn test_normalize_endpoint_respects_tls_setting() {
+        assert_eq!(
+            normalize_endpoint("grpc.postman-echo.com:443", true).unwrap(),
+            "https://grpc.postman-echo.com:443"
+        );
+        assert_eq!(
+            normalize_endpoint("grpc.postman-echo.com:443", false).unwrap(),
+            "http://grpc.postman-echo.com:443"
+        );
+        assert_eq!(
+            normalize_endpoint("http://grpc.postman-echo.com:443", true).unwrap(),
+            "https://grpc.postman-echo.com:443"
+        );
+        assert_eq!(
+            normalize_endpoint("https://127.0.0.1:50051", false).unwrap(),
+            "http://127.0.0.1:50051"
+        );
     }
 
     #[test]

@@ -80,7 +80,9 @@ impl ClientPlugin for GrpcPlugin {
         FormSchema::new(vec![
             FieldSpec::new("endpoint", "gRPC Endpoint", FieldType::Text)
                 .required()
-                .with_placeholder("http://127.0.0.1:50051"),
+                .with_placeholder("grpc.postman-echo.com:443"),
+            FieldSpec::new("tls_enabled", "TLS", FieldType::Boolean)
+                .with_default(FieldValue::Boolean(false)),
             FieldSpec::new(
                 "auth_type",
                 "Auth Type",
@@ -274,6 +276,9 @@ fn build_grpc_request(conn: &ValueMap, params: &ValueMap) -> Result<GrpcRequest,
         .ok_or_else(|| PluginError::InvalidInput("missing 'path'".into()))?;
 
     let mut req = GrpcRequest::new(endpoint, path);
+    if let Some(tls_enabled) = conn.get("tls_enabled").and_then(FieldValue::as_bool) {
+        req = req.with_tls(tls_enabled);
+    }
 
     if let Some(auth_type) = conn.get("auth_type").and_then(FieldValue::as_str) {
         let user = conn
